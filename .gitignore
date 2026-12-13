@@ -1,0 +1,9 @@
+.DS_Store
+.venv/
+.models/
+__pycache__/
+.pytest_cache/
+output/
+/testAudio.mp4
+/testSlides.pdf
+/testTranscript.txt

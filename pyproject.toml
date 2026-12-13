@@ -11,6 +11,9 @@ dependencies = ["av>=14", "numpy>=1.26", "opencv-python-headless>=4.10", "pymupd
 [project.scripts]
 lecture-slide = "lecture_slide.cli:main"
 
+[project.gui-scripts]
+lecture-slide-desktop = "lecture_slide.desktop:main"
+
 [project.optional-dependencies]
 alignment = ["faster-whisper>=1.1,<2"]
 

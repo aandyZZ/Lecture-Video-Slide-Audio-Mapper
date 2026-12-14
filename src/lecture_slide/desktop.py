@@ -17,12 +17,14 @@ from uuid import UUID
 from .cli import align_transcript, build_pdf, detect
 from .auto_crop import suggest_video_crop
 from .crop_picker import CropPicker
+from .export import LAYOUT_DEFAULTS
+from .layout_preview import LayoutPreview
 from .pdf_crop import suggest_pdf_crop
 
 
 _LAYOUT_OPTIONS = {
-    "Separate slide and notes pages": "separate",
     "Slide and notes on the same page": "combined",
+    "Separate slide and notes pages": "separate",
 }
 
 
@@ -88,13 +90,14 @@ class ProcessingCancelled(Exception):
 
 
 def create_study_pdf(video, slides, transcript, model, destination, crop, pdf_crop, progress,
-                     cancel_event=None, auto_pdf_crop=True, layout="separate"):
+                     cancel_event=None, auto_pdf_crop=True, layout="separate", options=None):
     """Run the shared pipeline and save just the study PDF to the chosen path."""
     def check_cancelled():
         if cancel_event is not None and cancel_event.is_set():
             raise ProcessingCancelled
 
     check_cancelled()
+    options = options if options is not None else LAYOUT_DEFAULTS[layout]
     if destination.exists():
         raise FileExistsError("That PDF already exists. Choose a new filename.")
     check_save_directory(destination.parent)
@@ -121,7 +124,8 @@ def create_study_pdf(video, slides, transcript, model, destination, crop, pdf_cr
         build_pdf(Namespace(
             slides=slides, transcript=transcript, slide_timeline=visual / "slide_timeline.json",
             transcript_timeline=speech / "transcript_timeline.json", output_dir=export,
-            corrections=None, layout=layout,
+            corrections=None, layout=layout, slide_percent=options.slide_percent,
+            notes_font_size=options.font_size,
         ), check_cancelled)
         check_cancelled()
         alignment = json.loads((export / "alignment.json").read_text(encoding="utf-8"))
@@ -141,6 +145,9 @@ class Desktop:
         self.inputs = {}
         self.status = tk.StringVar()
         self.layout = tk.StringVar(value=next(iter(_LAYOUT_OPTIONS)))
+        self.layout_settings = LAYOUT_DEFAULTS.copy()
+        self.layout_summary = tk.StringVar()
+        self.refresh_layout_summary()
         self.model = tk.StringVar(value=str((Path.cwd() / ".models" / "base.en").resolve()))
         self.crops = {".mp4": None, ".pdf": None}
         self.auto_pdf_crop = True
@@ -166,6 +173,11 @@ class Desktop:
         ttk.Label(body, text="PDF layout").grid(row=4, column=0, sticky="w", padx=(0, 12))
         ttk.Combobox(body, textvariable=self.layout, values=tuple(_LAYOUT_OPTIONS), state="readonly").grid(
             row=4, column=1, columnspan=2, sticky="ew", pady=5)
+        self.layout_controls = ttk.Frame(body)
+        self.layout_controls.grid(row=5, column=1, columnspan=2, sticky="ew")
+        ttk.Button(self.layout_controls, text="Preview and adjust…", command=self.preview_layout).pack(side="left")
+        ttk.Label(self.layout_controls, textvariable=self.layout_summary).pack(side="left", padx=8)
+        self.layout.trace_add("write", self.refresh_layout_summary)
 
         self.settings = ttk.LabelFrame(body, text="Matching settings", padding=12)
         self.settings.columnconfigure(1, weight=1)
@@ -177,12 +189,12 @@ class Desktop:
             ttk.Button(self.settings, text="Preview and select…",
                        command=lambda ext=extension: self.pick_crop(ext)).grid(row=row, column=2)
         ttk.Button(body, text="Matching settings", command=self.toggle_settings).grid(
-            row=5, column=0, sticky="w", pady=(10, 4))
-        self.settings.grid(row=6, column=0, columnspan=3, sticky="ew", pady=8)
+            row=6, column=0, sticky="w", pady=(10, 4))
+        self.settings.grid(row=7, column=0, columnspan=3, sticky="ew", pady=8)
         self.settings.grid_remove()
 
         actions = ttk.Frame(body)
-        actions.grid(row=7, column=0, columnspan=3, sticky="w", pady=(16, 0))
+        actions.grid(row=8, column=0, columnspan=3, sticky="w", pady=(16, 0))
         self.create_button = ttk.Button(actions, text="Create study PDF", command=self.create)
         self.create_button.pack(side="left")
         self.cancel_button = ttk.Button(actions, text="Cancel", command=self.cancel, state="disabled")
@@ -190,10 +202,30 @@ class Desktop:
         self.open_button = ttk.Button(actions, text="Open PDF", command=self.open_pdf, state="disabled")
         self.open_button.pack(side="left", padx=10)
         self.progress = ttk.Progressbar(body, mode="indeterminate")
-        self.progress.grid(row=8, column=0, columnspan=3, sticky="ew", pady=(12, 4))
+        self.progress.grid(row=9, column=0, columnspan=3, sticky="ew", pady=(12, 4))
         self.progress.grid_remove()
         ttk.Label(body, textvariable=self.status, wraplength=550).grid(
-            row=9, column=0, columnspan=3, sticky="w", pady=(5, 0))
+            row=10, column=0, columnspan=3, sticky="w", pady=(5, 0))
+
+    def refresh_layout_summary(self, *_args):
+        options = self.layout_settings[_LAYOUT_OPTIONS[self.layout.get()]]
+        self.layout_summary.set(f"{options.slide_percent}% slide · {options.font_size} pt notes")
+
+    def set_layout_options(self, layout, options):
+        self.layout_settings[layout] = options
+        self.refresh_layout_summary()
+
+    def preview_layout(self):
+        path = Path(self.inputs[".pdf"].get())
+        if not path.is_file():
+            self.status.set("Choose a slide deck before previewing the layout.")
+            return
+        layout = _LAYOUT_OPTIONS[self.layout.get()]
+        try:
+            LayoutPreview(self.root, path, layout, self.layout_settings[layout],
+                          lambda options: self.set_layout_options(layout, options))
+        except (OSError, ValueError, RuntimeError, tk.TclError) as error:
+            self.status.set(f"Couldn’t open the PDF preview. {error}")
 
     def file_row(self, parent, row, label, variable, extension):
         ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12))
@@ -294,6 +326,7 @@ class Desktop:
             return
         crop, pdf_crop = self.crops[".mp4"], self.crops[".pdf"]
         layout = _LAYOUT_OPTIONS[self.layout.get()]
+        options = self.layout_settings[layout]
         selected = filedialog.asksaveasfilename(
             parent=self.root, title="Save your study PDF", defaultextension=".pdf",
             initialdir=str(default_save_directory()),
@@ -319,7 +352,7 @@ class Desktop:
         self.progress.grid()
         self.progress.start(12)
         Thread(target=self.work, args=(video, slides, transcript, model, destination, crop, pdf_crop,
-                                       self.auto_pdf_crop, layout),
+                                       self.auto_pdf_crop, layout, options),
                daemon=True).start()
         self.root.after(100, self.poll)
 
@@ -328,12 +361,12 @@ class Desktop:
         self.cancel_button.state(["disabled"])
         self.status.set("Stopping processing…")
 
-    def work(self, video, slides, transcript, model, destination, crop, pdf_crop, auto_pdf_crop, layout):
+    def work(self, video, slides, transcript, model, destination, crop, pdf_crop, auto_pdf_crop, layout, options):
         try:
             unmatched, total = create_study_pdf(
                 video, slides, transcript, model, destination, crop, pdf_crop,
                 lambda message: self.queue.put(("progress", message)), self.cancel_event, auto_pdf_crop,
-                layout,
+                layout, options,
             )
         except ProcessingCancelled:
             self.queue.put(("cancelled", None))

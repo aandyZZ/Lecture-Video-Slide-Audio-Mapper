@@ -14,7 +14,7 @@ import cv2
 import pymupdf
 
 from .assignment import assign
-from .export import export_pdf, timestamp
+from .export import LAYOUT_DEFAULTS, LayoutOptions, export_pdf, timestamp
 from .matching import Matcher, assemble, recover_reveals, select_sample
 from .media import prepare_frame, read_pages, video_frames
 from .speech import recognize
@@ -199,6 +199,11 @@ def align_transcript(args, cancel_check=None):
 
 
 def build_pdf(args, cancel_check=None):
+    defaults = LAYOUT_DEFAULTS[args.layout]
+    options = LayoutOptions(
+        defaults.slide_percent if args.slide_percent is None else args.slide_percent,
+        defaults.font_size if args.notes_font_size is None else args.notes_font_size,
+    )
     slides = json.loads(args.slide_timeline.read_text(encoding="utf-8"))
     transcript = json.loads(args.transcript_timeline.read_text(encoding="utf-8"))
     if slides["schema_version"] != "0.1" or transcript["schema_version"] != "0.1":
@@ -236,7 +241,7 @@ def build_pdf(args, cancel_check=None):
         temporary = output / ".study.pdf.tmp"
         try:
             export_pdf(args.slides, temporary, source, segments, rows, slides["page_count"],
-                       cancel_check, layout=args.layout)
+                       cancel_check, layout=args.layout, options=options)
             write_output(output, "study_audit.txt", "\n".join(audit))
             write_output(output, "alignment.json", json.dumps({
                 "schema_version": "0.1",
@@ -290,6 +295,8 @@ def main():
     command.add_argument("--corrections", type=Path)
     command.add_argument("--layout", choices=("separate", "combined"), default="separate",
                          help="Place notes on a separate page or directly below the slide.")
+    command.add_argument("--slide-percent", type=int, help="Slide scale as a percentage.")
+    command.add_argument("--notes-font-size", type=int, help="Notes font size in points.")
     args = parser.parse_args()
     try:
         args.handler(args)

@@ -1,6 +1,7 @@
 import pymupdf
+import pytest
 
-from lecture_slide.export import export_pdf
+from lecture_slide.export import LayoutOptions, export_pdf, preview_layout
 
 
 def test_export_preserves_slides_and_continues_selectable_notes(tmp_path):
@@ -75,3 +76,34 @@ def test_combined_layout_uses_uniform_pages_and_splits_long_notes(tmp_path):
             assert body.startswith("Sentence ") and body.endswith("notes.")
             text.append(body)
         assert " ".join(" ".join(text).split()) == " ".join(notes.split())
+
+
+@pytest.mark.parametrize("layout", ["combined", "separate"])
+def test_custom_layout_preview_matches_export_for_the_same_slide_and_text(tmp_path, layout):
+    slides = tmp_path / "slides.pdf"
+    destination = tmp_path / "combined.pdf"
+    with pymupdf.open() as deck:
+        deck.new_page(width=792, height=612).insert_text((30, 40), "Slide content")
+        deck.save(slides)
+    text = " ".join(f"Sentence {index} contains example notes." for index in range(110))
+    options = LayoutOptions(slide_percent=75, font_size=14)
+    export_pdf(slides, destination, text, [{"source_start_char": 0, "source_end_char": len(text)}],
+               [{"pdf_page_index": 0}], 1, layout=layout, options=options)
+
+    with pymupdf.open(slides) as deck, pymupdf.open(destination) as result:
+        rendered = preview_layout(deck, 0, text, layout, options)
+        with pymupdf.open(stream=rendered, filetype="pdf") as preview:
+            assert len(preview) == len(result) > 1
+            for proposed, exported in zip(preview, result, strict=True):
+                assert proposed.rect == exported.rect
+                assert proposed.get_pixmap().samples == exported.get_pixmap().samples
+        notes = result[0] if layout == "combined" else result[1]
+        top = 612 * 0.75 + 32 if layout == "combined" else 75
+        body = pymupdf.Rect(0, top, notes.rect.width, notes.rect.height)
+        spans = [span for block in notes.get_text("dict", clip=body)["blocks"]
+                 for line in block.get("lines", ()) for span in line["spans"]]
+        assert {span["size"] for span in spans} == {14}
+        slide_spans = result[0].get_text("dict", clip=pymupdf.Rect(0, 0, 792, top if layout == "combined" else 612))
+        assert any(span["text"] == "Slide content" and span["size"] == pytest.approx(8.25)
+                   for block in slide_spans["blocks"] for line in block.get("lines", ())
+                   for span in line["spans"])

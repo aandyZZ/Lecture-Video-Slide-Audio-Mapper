@@ -108,8 +108,9 @@ For the initial CLI, the equivalent workflow should be possible without a GUI.
 
 ### FR-05 — Annotated PDF export
 
-- Preserve each original slide as a full PDF page at its original size and in deck order.
-- Place the assigned transcript on the following page under the heading **Notes for slide N**, using the original deck's slide number. Keep the source wording and passage order. An approximate lecture time range is optional.
+- Preserve each original slide's rendered content, aspect ratio, and deck order.
+- In the separate-page layout, keep the original slide size and place the assigned transcript on the following page under the heading **Notes for slide N**, using the original deck's slide number. Keep the source wording and passage order. An approximate lecture time range is optional.
+- In the combined layout, show the slide at 60% of its original size at the top of an expanded page, with a wide column of 10-point notes below. Use a common page size across the export, including slides without notes, continuation pages, and the appendix. Prefer sentence or paragraph boundaries when notes continue, with a small continuation label above the text and the same font size as the first notes page.
 - Use readable type, margins, and line spacing. When notes run long, continue on additional pages labeled with the same slide number before presenting the next slide.
 - Example page sequence for two slides: **Slide 1 → Notes for slide 1 → Slide 2 → Notes for slide 2 → Notes for slide 2 (continued)**. A slide with no assigned transcript stays in the deck and needs no blank notes page.
 - Provide a clearly labeled appendix for unmatched/uncertain text so no content is silently dropped.

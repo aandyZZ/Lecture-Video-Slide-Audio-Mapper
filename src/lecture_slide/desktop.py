@@ -20,6 +20,12 @@ from .crop_picker import CropPicker
 from .pdf_crop import suggest_pdf_crop
 
 
+_LAYOUT_OPTIONS = {
+    "Separate slide and notes pages": "separate",
+    "Slide and notes on the same page": "combined",
+}
+
+
 def _windows_folder(folder_id):
     guid = (ctypes.c_ubyte * 16).from_buffer_copy(UUID(folder_id).bytes_le)
     value = ctypes.c_wchar_p()
@@ -82,7 +88,7 @@ class ProcessingCancelled(Exception):
 
 
 def create_study_pdf(video, slides, transcript, model, destination, crop, pdf_crop, progress,
-                     cancel_event=None, auto_pdf_crop=True):
+                     cancel_event=None, auto_pdf_crop=True, layout="separate"):
     """Run the shared pipeline and save just the study PDF to the chosen path."""
     def check_cancelled():
         if cancel_event is not None and cancel_event.is_set():
@@ -115,7 +121,7 @@ def create_study_pdf(video, slides, transcript, model, destination, crop, pdf_cr
         build_pdf(Namespace(
             slides=slides, transcript=transcript, slide_timeline=visual / "slide_timeline.json",
             transcript_timeline=speech / "transcript_timeline.json", output_dir=export,
-            corrections=None,
+            corrections=None, layout=layout,
         ), check_cancelled)
         check_cancelled()
         alignment = json.loads((export / "alignment.json").read_text(encoding="utf-8"))
@@ -134,6 +140,7 @@ class Desktop:
         self.destination = None
         self.inputs = {}
         self.status = tk.StringVar()
+        self.layout = tk.StringVar(value=next(iter(_LAYOUT_OPTIONS)))
         self.model = tk.StringVar(value=str((Path.cwd() / ".models" / "base.en").resolve()))
         self.crops = {".mp4": None, ".pdf": None}
         self.auto_pdf_crop = True
@@ -156,6 +163,10 @@ class Desktop:
             self.inputs[extension] = value
             self.file_row(body, row, label, value, extension)
 
+        ttk.Label(body, text="PDF layout").grid(row=4, column=0, sticky="w", padx=(0, 12))
+        ttk.Combobox(body, textvariable=self.layout, values=tuple(_LAYOUT_OPTIONS), state="readonly").grid(
+            row=4, column=1, columnspan=2, sticky="ew", pady=5)
+
         self.settings = ttk.LabelFrame(body, text="Matching settings", padding=12)
         self.settings.columnconfigure(1, weight=1)
         self.file_row(self.settings, 0, "Speech model", self.model, None)
@@ -166,12 +177,12 @@ class Desktop:
             ttk.Button(self.settings, text="Preview and select…",
                        command=lambda ext=extension: self.pick_crop(ext)).grid(row=row, column=2)
         ttk.Button(body, text="Matching settings", command=self.toggle_settings).grid(
-            row=4, column=0, sticky="w", pady=(10, 4))
-        self.settings.grid(row=5, column=0, columnspan=3, sticky="ew", pady=8)
+            row=5, column=0, sticky="w", pady=(10, 4))
+        self.settings.grid(row=6, column=0, columnspan=3, sticky="ew", pady=8)
         self.settings.grid_remove()
 
         actions = ttk.Frame(body)
-        actions.grid(row=6, column=0, columnspan=3, sticky="w", pady=(16, 0))
+        actions.grid(row=7, column=0, columnspan=3, sticky="w", pady=(16, 0))
         self.create_button = ttk.Button(actions, text="Create study PDF", command=self.create)
         self.create_button.pack(side="left")
         self.cancel_button = ttk.Button(actions, text="Cancel", command=self.cancel, state="disabled")
@@ -179,10 +190,10 @@ class Desktop:
         self.open_button = ttk.Button(actions, text="Open PDF", command=self.open_pdf, state="disabled")
         self.open_button.pack(side="left", padx=10)
         self.progress = ttk.Progressbar(body, mode="indeterminate")
-        self.progress.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(12, 4))
+        self.progress.grid(row=8, column=0, columnspan=3, sticky="ew", pady=(12, 4))
         self.progress.grid_remove()
         ttk.Label(body, textvariable=self.status, wraplength=550).grid(
-            row=8, column=0, columnspan=3, sticky="w", pady=(5, 0))
+            row=9, column=0, columnspan=3, sticky="w", pady=(5, 0))
 
     def file_row(self, parent, row, label, variable, extension):
         ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12))
@@ -282,6 +293,7 @@ class Desktop:
             self.status.set("Choose a downloaded speech model folder in Matching settings.")
             return
         crop, pdf_crop = self.crops[".mp4"], self.crops[".pdf"]
+        layout = _LAYOUT_OPTIONS[self.layout.get()]
         selected = filedialog.asksaveasfilename(
             parent=self.root, title="Save your study PDF", defaultextension=".pdf",
             initialdir=str(default_save_directory()),
@@ -307,7 +319,7 @@ class Desktop:
         self.progress.grid()
         self.progress.start(12)
         Thread(target=self.work, args=(video, slides, transcript, model, destination, crop, pdf_crop,
-                                       self.auto_pdf_crop),
+                                       self.auto_pdf_crop, layout),
                daemon=True).start()
         self.root.after(100, self.poll)
 
@@ -316,11 +328,12 @@ class Desktop:
         self.cancel_button.state(["disabled"])
         self.status.set("Stopping processing…")
 
-    def work(self, video, slides, transcript, model, destination, crop, pdf_crop, auto_pdf_crop):
+    def work(self, video, slides, transcript, model, destination, crop, pdf_crop, auto_pdf_crop, layout):
         try:
             unmatched, total = create_study_pdf(
                 video, slides, transcript, model, destination, crop, pdf_crop,
                 lambda message: self.queue.put(("progress", message)), self.cancel_event, auto_pdf_crop,
+                layout,
             )
         except ProcessingCancelled:
             self.queue.put(("cancelled", None))

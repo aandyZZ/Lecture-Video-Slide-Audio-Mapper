@@ -235,7 +235,8 @@ def build_pdf(args, cancel_check=None):
     with reserve_output(output):
         temporary = output / ".study.pdf.tmp"
         try:
-            export_pdf(args.slides, temporary, source, segments, rows, slides["page_count"], cancel_check)
+            export_pdf(args.slides, temporary, source, segments, rows, slides["page_count"],
+                       cancel_check, layout=args.layout)
             write_output(output, "study_audit.txt", "\n".join(audit))
             write_output(output, "alignment.json", json.dumps({
                 "schema_version": "0.1",
@@ -287,6 +288,8 @@ def main():
     command.add_argument("--transcript-timeline", required=True, type=Path)
     command.add_argument("--output-dir", required=True, type=Path)
     command.add_argument("--corrections", type=Path)
+    command.add_argument("--layout", choices=("separate", "combined"), default="separate",
+                         help="Place notes on a separate page or directly below the slide.")
     args = parser.parse_args()
     try:
         args.handler(args)

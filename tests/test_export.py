@@ -34,3 +34,44 @@ def test_export_preserves_slides_and_continues_selectable_notes(tmp_path):
         text = result[-1].get_text()
         assert f"Video 00:03:30–00:03:36\n{appendix.strip()}" in text
         assert f"Video time unavailable\n{untimed.strip()}" in text
+
+
+def test_combined_layout_uses_uniform_pages_and_splits_long_notes(tmp_path):
+    slides = tmp_path / "slides.pdf"
+    destination = tmp_path / "combined.pdf"
+    with pymupdf.open() as deck:
+        slide = deck.new_page(width=480, height=270)
+        slide.insert_text((30, 40), "Original rotated slide")
+        slide.set_cropbox(pymupdf.Rect(10, 14, 440, 240))
+        slide.set_rotation(90)
+        deck.new_page(width=540, height=300).insert_text((30, 40), "Slide without notes")
+        deck.save(slides)
+
+    notes = " ".join(f"Sentence {i} has selectable café notes." for i in range(300))
+    unmatched = " One passage without a slide."
+    export_pdf(slides, destination, notes + unmatched, [
+        {"source_start_char": 0, "source_end_char": len(notes)},
+        {"source_start_char": len(notes), "source_end_char": len(notes + unmatched),
+         "start_seconds": None, "end_seconds": None},
+    ], [{"pdf_page_index": 0}, {"pdf_page_index": None}], 2, layout="combined")
+
+    with pymupdf.open(slides) as deck, pymupdf.open(destination) as result:
+        first = result[0]
+        assert all(page.rect == first.rect for page in result)
+        height = deck[0].rect.height * 0.60
+        assert first.search_for("Original rotated slide")[0].y1 < height
+        assert "Notes for slide 1" in first.get_text()
+        assert result[1].get_text(clip=pymupdf.Rect(0, 0, first.rect.width, 60)).strip() == "Slide 1 · continued"
+        assert result[-2].get_text().strip() == "Slide without notes"
+        assert unmatched.strip() in result[-1].get_text()
+        note_rects = [pymupdf.Rect(0, height + 32, first.rect.width, first.rect.height)]
+        note_rects.extend(pymupdf.Rect(0, 75, page.rect.width, page.rect.height) for page in result[1:-2])
+        text = []
+        for page, clip in zip(result[:-2], note_rects, strict=True):
+            spans = [span for block in page.get_text("dict", clip=clip)["blocks"]
+                     for line in block["lines"] for span in line["spans"]]
+            assert all(span["size"] == 10 for span in spans)
+            body = page.get_text(clip=clip).strip()
+            assert body.startswith("Sentence ") and body.endswith("notes.")
+            text.append(body)
+        assert " ".join(" ".join(text).split()) == " ".join(notes.split())

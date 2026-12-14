@@ -12,6 +12,8 @@ uv run --no-sync lecture-slide-desktop
 
 Choose the MP4, PDF, and TXT using the file pickers. Click **Create study PDF**, choose a save location, and click **Open PDF** when it finishes. Click **Cancel** during processing to stop the current run and keep your inputs selected. The app runs locally and writes the PDF to the location you choose.
 
+To try the combined layout, choose **Slide and notes on the same page** under **PDF layout**. The slide is displayed at 60% of its original size, with 10-point notes in a wider column below. Every page in the export uses the same dimensions, including continuations and the appendix. When notes continue, the export prefers to break at a sentence or paragraph boundary and puts a small slide number in the next page's header. When exporting from the CLI, select this layout with `export-pdf --layout combined`.
+
 LectureSlide looks at several video frames and suggests a slide area when their edges agree. In **Matching settings**, choose **Preview and select** to see and adjust the suggested box. If the video layout is unclear, the app starts with the full frame. For decks with printed margins, **Automatic margins** tries to match the video against several distinct PDF slides before applying a shared crop. The PDF preview lets you draw your own crop, use the full page, or restore automatic margins. Use the video time or PDF page controls to see a more representative slide before drawing. The default model folder is `.models/base.en` relative to the directory where you launch the app. The prototype launches through the development Python environment. The packaged macOS and Windows apps are a separate milestone.
 
 ## Run the M1 prototype
